@@ -2,7 +2,7 @@
  * DimBox - Lightweight, accessible and dependency free JavaScript library for displaying images, videos and other content on a web page.
  * https://github.com/hphaavikko/dimbox
  * 
- * @version 1.3.1
+ * @version 1.3.2
  * @author  Hape Haavikko <hape.haavikko@fakiirimedia.com>
  * @licence ISC
  */
@@ -19,6 +19,7 @@ const dimbox = (function() {
         `,
         closeOnOverlayClick: true,
         fullscreen: false,
+        history: true,
         imageTemplate: `
         <figure class="dimbox-figure">
             <img src="{{src}}" class="dimbox-image" alt="{{alt}}" />
@@ -109,6 +110,7 @@ const dimbox = (function() {
     let touchStartY;
     let touchEndX;
     let touchEndY;
+    let initHash = null;
     let xhr;
 
     /**
@@ -127,6 +129,21 @@ const dimbox = (function() {
         // Add fullscreen change listener if fullscreen is enabled
         if (config.showFullscreenButton) {
             window.addEventListener('fullscreenchange', fullscreenChangeHandler);
+        }
+
+        // Check if there is a hash in the URL that matches img filename
+        if (config.history && window.location.hash) {
+            const hashValue = window.location.hash.substring(1);
+            for (const i in dimboxElements) {
+                if (dimboxElements[i].href) {
+                    const fileName = dimboxElements[i].href.replace(/\/$/, '').split('/').pop();
+                    if (fileName == hashValue) {
+                        // Match found, open it
+                        open(dimboxElements[i]);
+                        break;
+                    }
+                }
+            }
         }
 
         executeCallback('onAfterInit');
@@ -156,6 +173,22 @@ const dimbox = (function() {
 
         currentEl = el;
         currentType = getCurrentType(currentEl);
+
+
+        if (config.history && currentEl.href) {
+            const currentElFileName = currentEl.href.replace(/\/$/, '').split('/').pop();
+
+            if (window.location.hash) {
+                const hashValue = window.location.hash.substring(1);
+                if (hashValue != currentElFileName) {
+                    // There is a hash but not for this file, store it to initHash
+                    initHash = hashValue;
+                }
+            } else {
+                // No hash, remove possible previous initHash
+                initHash = null;
+            }
+        }
 
         dimboxContainer = document.createElement('div');
         dimboxContent = document.createElement('div');
@@ -347,6 +380,27 @@ const dimbox = (function() {
     }
 
     /**
+     * Sets a history entry and updates URL hash for current content.
+     * 
+     * @param   {string}    hash 
+     */
+    function setHistory(hash) {
+        if (! config.history) {
+            return;
+        }
+        if (hash !== null && hash !== '') {
+            history.pushState({ img: hash }, '', '#' + hash);
+        } else {
+            // Clear hash or return original hash
+            if (initHash) {
+                history.pushState(null, '', window.location.pathname + window.location.search + '#' + initHash);
+            } else {
+                history.pushState(null, '', window.location.pathname + window.location.search);
+            }
+        }
+    }
+
+    /**
      * Traps focus inside dimboxContainer when DimBox is open.
      * 
      * @param   {FocusEvent}    e
@@ -395,6 +449,15 @@ const dimbox = (function() {
      */
     function updateContent() {
         executeCallback('onBeforeUpdateContent', currentEl);
+
+        if (currentEl.href) {
+            const currentElFileName = currentEl.href.replace(/\/$/, '').split('/').pop();
+            setHistory(currentElFileName);
+        } else {
+            // No href found, set history to null
+            setHistory(null);
+        }
+
         if (currentType == 'image') {
             updateImageContent();
         } else if (currentType == 'video') {
@@ -406,6 +469,7 @@ const dimbox = (function() {
         } else if (currentType == 'ajax') {
             updateAjaxContent();
         }
+
         updateSequence();
         updateDownloadButton();
         executeCallback('onAfterUpdateContent', currentEl);
@@ -1044,11 +1108,16 @@ const dimbox = (function() {
         window.removeEventListener('touchstart', onTouchStart);
         window.removeEventListener('touchend', onTouchEnd);
         dimboxContainer.classList.remove('show');
+        
         // Exit fullscreen if needed
         if (document.fullscreenElement) {
             executeCallback('onBeforeExitFullscreen');
             document.exitFullscreen();
         }
+
+        // Remove img hash from URL and return original hash if needed
+        setHistory(initHash);
+
         // Wait for the fade out transition to end
         setTimeout(function() {
             document.body.removeChild(dimboxContainer);
